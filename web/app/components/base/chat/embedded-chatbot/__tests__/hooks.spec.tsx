@@ -347,6 +347,53 @@ describe('useEmbeddedChatbot', () => {
         expect([storedUserId, storedDefaultId]).toContain('conversation-new')
       })
     })
+
+    it('should clear the stored conversation id on reset even when appId arrives after mount', async () => {
+      // Arrange: app info is not available yet when the hook mounts, which is
+      // the case for the embedded chatbot (it is fetched asynchronously).
+      mockStoreState.appInfo = null
+      mockStoreState.embeddedConversationId = null
+
+      const { result, rerender } = await renderWithClient(() => useEmbeddedChatbot(AppSourceType.webApp))
+
+      // App info arrives after mount
+      mockStoreState.appInfo = {
+        app_id: 'app-1',
+        custom_config: null,
+        site: {
+          title: 'Test App',
+          default_language: 'en-US',
+        },
+      }
+      act(() => {
+        rerender()
+      })
+
+      // A conversation is created and persisted
+      const getStoredConversationId = () => {
+        const parsed = JSON.parse(localStorage.getItem(CONVERSATION_ID_INFO) || '{}')
+        return parsed['app-1']?.['embedded-user-1'] ?? parsed['app-1']?.DEFAULT
+      }
+      act(() => {
+        result.current.handleNewConversationCompleted('conversation-old')
+      })
+      await waitFor(() => {
+        expect(getStoredConversationId()).toBe('conversation-old')
+      })
+
+      // Act: reset the conversation. handleNewConversation must see the
+      // current appId, not the one captured at mount, otherwise the stored
+      // conversation id is silently kept and subsequent messages reuse it.
+      await act(async () => {
+        await result.current.handleNewConversation()
+      })
+
+      // Assert
+      await waitFor(() => {
+        expect(getStoredConversationId()).toBe('')
+        expect(result.current.currentConversationId).toBe('')
+      })
+    })
   })
 
   // Scenario: TryApp mode initialization and logic.
